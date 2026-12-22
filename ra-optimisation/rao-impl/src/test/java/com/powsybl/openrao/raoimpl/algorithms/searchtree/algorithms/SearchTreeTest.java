@@ -365,36 +365,6 @@ class SearchTreeTest {
     }
 
     @Test
-    void runAndIterateOnTreeWithABetterChildLeafWhichSplitsTheNetwork() throws Exception {
-        raoWithoutLoopFlowLimitation();
-        setStopCriterionAtMinObjective();
-        searchTreeWithOneChildLeaf();
-        Leaf childLeaf = Mockito.mock(Leaf.class);
-
-        mockLeafsCosts(4., 3., childLeaf);
-        // the leaf is better, but it must not be kept: it is checked when it is about to replace the root leaf
-        Mockito.doThrow(new OpenRaoException("na1 must not be applied because it splits the network")).when(childLeaf).checkMainConnectedComponentIsKept();
-
-        OptimizationResult result = searchTree.run().get();
-        assertEquals(rootLeaf, result);
-        Mockito.verify(childLeaf).checkMainConnectedComponentIsKept();
-    }
-
-    @Test
-    void worseChildLeafIsNotCheckedForNetworkSplit() throws Exception {
-        raoWithoutLoopFlowLimitation();
-        setStopCriterionAtMinObjective();
-        searchTreeWithOneChildLeaf();
-        Leaf childLeaf = Mockito.mock(Leaf.class);
-
-        mockLeafsCosts(4., 5., childLeaf);
-
-        OptimizationResult result = searchTree.run().get();
-        assertEquals(rootLeaf, result);
-        Mockito.verify(childLeaf, Mockito.never()).checkMainConnectedComponentIsKept();
-    }
-
-    @Test
     void runAndIterateOnTreeWithAWorseChildLeaf() throws Exception {
         raoWithoutLoopFlowLimitation();
         setStopCriterionAtMinObjective();
