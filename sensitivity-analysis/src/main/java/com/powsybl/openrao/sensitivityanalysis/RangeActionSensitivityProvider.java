@@ -110,7 +110,7 @@ public class RangeActionSensitivityProvider extends LoadflowProvider {
 
         // Case no RangeAction is provided, we still want to get reference flows
         if (sensitivityVariables.isEmpty()) {
-            addDefaultSensitivityVariable(network, sensitivityVariables);
+            addUnusedSensitivityVariable(sensitivityVariables);
         }
     }
 

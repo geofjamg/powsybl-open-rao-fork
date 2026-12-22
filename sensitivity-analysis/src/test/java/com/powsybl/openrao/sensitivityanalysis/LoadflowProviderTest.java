@@ -8,6 +8,7 @@
 package com.powsybl.openrao.sensitivityanalysis;
 
 import com.powsybl.contingency.Contingency;
+import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.TwoSides;
 import com.powsybl.openrao.commons.Unit;
@@ -26,6 +27,9 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author Sebastien Murgey {@literal <sebastien.murgey at rte-france.com>}
@@ -43,10 +47,10 @@ class LoadflowProviderTest {
         assertEquals(4, factorList.size());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_CURRENT_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
     }
 
     @Test
@@ -60,16 +64,16 @@ class LoadflowProviderTest {
         assertEquals(8, factorList.size());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_2
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_CURRENT_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_CURRENT_2
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
     }
 
     @Test
@@ -84,7 +88,7 @@ class LoadflowProviderTest {
         List<SensitivityFactor> factorList = provider.getBasecaseFactors(VirtualNetwork.of(network));
         assertEquals(1, factorList.size());
         assertEquals(SensitivityFunctionType.BRANCH_CURRENT_1, factorList.get(0).getFunctionType());
-        assertEquals(SensitivityVariableType.TRANSFORMER_PHASE, factorList.get(0).getVariableType());
+        assertEquals(LoadflowProvider.UNUSED_VARIABLE_ID, factorList.get(0).getVariableId());
     }
 
     @Test
@@ -98,7 +102,7 @@ class LoadflowProviderTest {
         assertEquals(2, factorList.size());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
 
         // Common Crac contains 6 CNEC (2 network element) and 1 range action
         String contingencyId = crac.getContingencies().iterator().next().getId();
@@ -106,6 +110,28 @@ class LoadflowProviderTest {
         assertEquals(2, factorList.size());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
+    }
+
+    private static SensitivityFactor factor(String functionId, String variableId) {
+        return new SensitivityFactor(SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, functionId, SensitivityVariableType.TRANSFORMER_PHASE, variableId,
+            false, ContingencyContext.none());
+    }
+
+    @Test
+    void factorsWhichOnlyNeedFunctionReferences() {
+        List<SensitivityFactor> factors = List.of(factor("line1", LoadflowProvider.UNUSED_VARIABLE_ID), factor("line2", LoadflowProvider.UNUSED_VARIABLE_ID));
+        assertTrue(LoadflowProvider.needOnlyFunctionReferences(factors));
+        // nothing to resolve: the analysis only computes the function references
+        assertSame(factors, LoadflowProvider.resolveUnusedVariables(factors));
+    }
+
+    @Test
+    void factorsWithoutVariableTakeTheVariableOfAnotherFactor() {
+        List<SensitivityFactor> factors = List.of(factor("line1", LoadflowProvider.UNUSED_VARIABLE_ID), factor("line2", "pst"));
+        assertFalse(LoadflowProvider.needOnlyFunctionReferences(factors));
+        List<SensitivityFactor> resolvedFactors = LoadflowProvider.resolveUnusedVariables(factors);
+        assertEquals(List.of("line1", "line2"), resolvedFactors.stream().map(SensitivityFactor::getFunctionId).toList());
+        assertEquals(List.of("pst", "pst"), resolvedFactors.stream().map(SensitivityFactor::getVariableId).toList());
     }
 }

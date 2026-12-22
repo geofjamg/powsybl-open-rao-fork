@@ -185,7 +185,8 @@ final class SystematicSensitivityAdapter {
                                 List<Action> actions,
                                 List<OperatorStrategy> operatorStrategies,
                                 Map<SensitivityState, Integer> instantOrderByState,
-                                SensitivityOperatorStrategiesCalculationMode calculationMode) {
+                                SensitivityOperatorStrategiesCalculationMode calculationMode,
+                                boolean functionReferenceOnly) {
 
         static AnalysisPlan of(VirtualNetwork network, CnecSensitivityProvider cnecSensitivityProvider, StatesWithRemedialActions statesWithRemedialActions,
                                Instant outageInstant) {
@@ -198,6 +199,8 @@ final class SystematicSensitivityAdapter {
             // the factors must be got before the variable sets
             List<SensitivityFactor> factors = new ArrayList<>(cnecSensitivityProvider.getBasecaseFactors(network));
             factors.addAll(cnecSensitivityProvider.getContingencyFactors(network, contingencies));
+            boolean functionReferenceOnly = LoadflowProvider.needOnlyFunctionReferences(factors);
+            factors = LoadflowProvider.resolveUnusedVariables(factors);
             List<SensitivityVariableSet> variableSets = cnecSensitivityProvider.getVariableSets();
             boolean hasBaseCaseFactors = hasBaseCaseFactors(factors);
 
@@ -255,15 +258,18 @@ final class SystematicSensitivityAdapter {
             } else {
                 calculationMode = SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES;
             }
-            return new AnalysisPlan(factors, variableSets, contingencies, new ArrayList<>(actions), operatorStrategies, instantOrderByState, calculationMode);
+            return new AnalysisPlan(factors, variableSets, contingencies, new ArrayList<>(actions), operatorStrategies, instantOrderByState, calculationMode, functionReferenceOnly);
         }
 
         /**
-         * @param sensitivityComputationParameters they are copied: the analysis sets its own calculation mode
+         * @param sensitivityComputationParameters they are copied: the analysis sets its own calculation mode, and whether
+         *                                         it only needs the reference values of the functions
          */
         SensitivityAnalysisRunParameters toRunParameters(SensitivityAnalysisParameters sensitivityComputationParameters, ComputationManager computationManager) {
             return new SensitivityAnalysisRunParameters()
-                .setParameters(copy(sensitivityComputationParameters).setOperatorStrategiesCalculationMode(calculationMode))
+                .setParameters(copy(sensitivityComputationParameters)
+                    .setOperatorStrategiesCalculationMode(calculationMode)
+                    .setFunctionReferenceOnly(functionReferenceOnly))
                 .setContingencies(contingencies)
                 .setOperatorStrategies(operatorStrategies)
                 .setActions(actions)
@@ -303,6 +309,7 @@ final class SystematicSensitivityAdapter {
         List<OperatorStrategy> operatorStrategies = new ArrayList<>();
         List<Set<FactorKey>> factorsOfSituations = new ArrayList<>();
         List<Map<SensitivityState, Integer>> instantOrdersOfSituations = new ArrayList<>();
+        Set<Boolean> functionReferenceOnly = new HashSet<>();
         SensitivityAnalysisResult sensiResult;
         try {
             for (int i = 0; i < networks.size(); i++) {
@@ -320,6 +327,7 @@ final class SystematicSensitivityAdapter {
                     factors.putIfAbsent(key, factor);
                 }
                 factorsOfSituations.add(situationFactorKeys);
+                functionReferenceOnly.add(plan.functionReferenceOnly());
                 instantOrdersOfSituations.add(plan.instantOrderByState());
                 plan.contingencies().forEach(contingency -> contingencies.putIfAbsent(contingency.getId(), contingency));
                 plan.variableSets().forEach(variableSet -> variableSets.putIfAbsent(variableSet.getId(), variableSet));
@@ -335,8 +343,13 @@ final class SystematicSensitivityAdapter {
                         operatorStrategy.getContingencyContext(), operatorStrategy.getConditionalActions()));
                 }
             }
+            if (functionReferenceOnly.size() > 1) {
+                // some situations need sensitivities and others do not
+                return null;
+            }
             SensitivityAnalysisParameters runParameters = copy(sensitivityComputationParameters)
-                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES);
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES)
+                .setFunctionReferenceOnly(functionReferenceOnly.contains(true));
             TECHNICAL_LOGS.debug("Systematic sensitivity analysis of {} situations with simulated remedial actions [start]", networks.size());
             sensiResult = run(sensitivityProvider, baseNetwork, new ArrayList<>(factors.values()),
                 new SensitivityAnalysisRunParameters()

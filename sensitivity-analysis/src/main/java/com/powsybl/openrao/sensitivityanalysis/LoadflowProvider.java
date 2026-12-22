@@ -12,11 +12,9 @@ import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.contingency.ContingencyContextType;
 import com.powsybl.iidm.network.BoundaryLine;
 import com.powsybl.iidm.network.Branch;
-import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Identifiable;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.TwoSides;
-import com.powsybl.iidm.network.TwoWindingsTransformer;
 import com.powsybl.openrao.commons.OpenRaoException;
 import com.powsybl.openrao.commons.Unit;
 import com.powsybl.openrao.data.crac.api.cnec.FlowCnec;
@@ -40,16 +38,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * To run a systematic sensitivity analysis and evaluate the flows in all states at once,
- * hades requires sensitivities. We therefore extend RangeActionSensitivityProvider to use
- * some of its conversion methods, and use a random PST from the network to create "dummy"
- * sensitivities for each studied cnec.
+ * To run a systematic sensitivity analysis and evaluate the flows in all states at once: only the reference values
+ * of the functions are needed. A sensitivity factor must have a variable all the same: these factors are given
+ * {@link #UNUSED_VARIABLE_ID}, which is not an element of the network, and
+ * {@link #resolveUnusedVariables(List)} tells what to do with them.
  *
  * @author Philippe Edwards {@literal <philippe.edwards at rte-france.com>}
  */
 public class LoadflowProvider extends AbstractSimpleSensitivityProvider {
 
-    Pair<String, SensitivityVariableType> defaultSensitivityVariable;
+    static final String UNUSED_VARIABLE_ID = "unused-variable";
 
     LoadflowProvider(Set<FlowCnec> cnecs, Set<Unit> units) {
         super(cnecs, units);
@@ -59,7 +57,7 @@ public class LoadflowProvider extends AbstractSimpleSensitivityProvider {
     public List<SensitivityFactor> getBasecaseFactors(VirtualNetwork network) {
         List<SensitivityFactor> factors = new ArrayList<>();
         Map<String, SensitivityVariableType> sensitivityVariables = new LinkedHashMap<>();
-        addDefaultSensitivityVariable(network, sensitivityVariables);
+        addUnusedSensitivityVariable(sensitivityVariables);
 
         List<Pair<String, SensitivityFunctionType>> sensitivityFunctions = getSensitivityFunctions(network, null);
 
@@ -77,7 +75,7 @@ public class LoadflowProvider extends AbstractSimpleSensitivityProvider {
         for (Contingency contingency : contingencies) {
             String contingencyId = contingency.getId();
             Map<String, SensitivityVariableType> sensitivityVariables = new LinkedHashMap<>();
-            addDefaultSensitivityVariable(network, sensitivityVariables);
+            addUnusedSensitivityVariable(sensitivityVariables);
 
             List<Pair<String, SensitivityFunctionType>> sensitivityFunctions = getSensitivityFunctions(network, contingencyId);
 
@@ -99,35 +97,41 @@ public class LoadflowProvider extends AbstractSimpleSensitivityProvider {
         return new HashMap<>();
     }
 
-    void addDefaultSensitivityVariable(VirtualNetwork network, Map<String, SensitivityVariableType> sensitivityVariables) {
-        if (!Objects.isNull(defaultSensitivityVariable)) {
-            sensitivityVariables.put(defaultSensitivityVariable.getLeft(), defaultSensitivityVariable.getRight());
-            return;
+    /**
+     * The variable of the factors which are only meant to get the reference value of their function
+     */
+    void addUnusedSensitivityVariable(Map<String, SensitivityVariableType> sensitivityVariables) {
+        sensitivityVariables.put(UNUSED_VARIABLE_ID, SensitivityVariableType.INJECTION_ACTIVE_POWER);
+    }
+
+    private static boolean hasUnusedVariable(SensitivityFactor factor) {
+        return UNUSED_VARIABLE_ID.equals(factor.getVariableId());
+    }
+
+    /**
+     * True if none of the factors needs a sensitivity: the analysis may then only compute the reference values of the
+     * functions.
+     */
+    static boolean needOnlyFunctionReferences(List<SensitivityFactor> factors) {
+        return factors.stream().allMatch(LoadflowProvider::hasUnusedVariable);
+    }
+
+    /**
+     * When sensitivities are computed for other factors, the factors which do not need one are given the variable of
+     * one of these other factors: its sensitivities are computed anyway.
+     */
+    static List<SensitivityFactor> resolveUnusedVariables(List<SensitivityFactor> factors) {
+        Optional<SensitivityFactor> factorWithVariable = factors.stream().filter(factor -> !hasUnusedVariable(factor)).findFirst();
+        if (factorWithVariable.isEmpty() || factors.stream().noneMatch(LoadflowProvider::hasUnusedVariable)) {
+            return factors;
         }
-
-        // First try to get a PST angle
-        Optional<TwoWindingsTransformer> optionalPst = network.getBaseNetwork().getTwoWindingsTransformerStream()
-            .filter(twoWindingsTransformer -> twoWindingsTransformer.getPhaseTapChanger() != null
-                && network.isConnectedToMainSynchronousComponent(twoWindingsTransformer.getId()))
-            .findAny();
-
-        if (optionalPst.isPresent()) {
-            sensitivityVariables.put(optionalPst.get().getId(), SensitivityVariableType.TRANSFORMER_PHASE);
-            defaultSensitivityVariable = Pair.of(optionalPst.get().getId(), SensitivityVariableType.TRANSFORMER_PHASE);
-            return;
-        }
-
-        // If no one found, pick a Generator injection
-        Optional<Generator> optionalGen = network.getBaseNetwork().getGeneratorStream()
-            .filter(generator -> network.isConnectedToMainSynchronousComponent(generator.getId()))
-            .findAny();
-
-        if (optionalGen.isPresent()) {
-            sensitivityVariables.put(optionalGen.get().getId(), SensitivityVariableType.INJECTION_ACTIVE_POWER);
-            defaultSensitivityVariable = Pair.of(optionalGen.get().getId(), SensitivityVariableType.INJECTION_ACTIVE_POWER);
-            return;
-        }
-        throw new OpenRaoException(String.format("Unable to create sensitivity factors. Did not find any varying element in network '%s'.", network.getBaseNetwork().getId()));
+        SensitivityFactor variable = factorWithVariable.get();
+        return factors.stream()
+            .map(factor -> hasUnusedVariable(factor)
+                ? new SensitivityFactor(factor.getFunctionType(), factor.getFunctionId(), variable.getVariableType(), variable.getVariableId(),
+                    variable.isVariableSet(), factor.getContingencyContext())
+                : factor)
+            .toList();
     }
 
     List<Pair<String, SensitivityFunctionType>> getSensitivityFunctions(VirtualNetwork network, String contingencyId) {

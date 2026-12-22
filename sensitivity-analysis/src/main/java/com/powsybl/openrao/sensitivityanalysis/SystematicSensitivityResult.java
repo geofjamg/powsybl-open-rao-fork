@@ -257,7 +257,8 @@ public class SystematicSensitivityResult {
         double sensitivity = status.equals(SensitivityAnalysisResult.Status.FAILURE) ? Double.NaN : value.getValue();
         SensitivityFactor factor = factors.get(value.getFactorIndex());
 
-        if (!Double.isNaN(reference) && !Double.isNaN(sensitivity)) {
+        // the sensitivity is not computed (NaN) when only the reference values of the functions are asked for
+        if (!Double.isNaN(reference)) {
             this.status = SensitivityComputationStatus.SUCCESS;
         }
         if (Double.isNaN(reference) && status != SensitivityAnalysisResult.Status.FAILURE) {

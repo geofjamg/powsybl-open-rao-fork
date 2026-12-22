@@ -162,10 +162,10 @@ class RangeActionSensitivityProviderTest {
         assertEquals(4, factorList.size());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_ACTIVE_POWER_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
         assertEquals(2, factorList.stream().filter(factor ->
             factor.getFunctionType() == SensitivityFunctionType.BRANCH_CURRENT_1
-                && factor.getVariableType() == SensitivityVariableType.TRANSFORMER_PHASE).count());
+                && LoadflowProvider.UNUSED_VARIABLE_ID.equals(factor.getVariableId())).count());
     }
 
     @Test
@@ -280,8 +280,8 @@ class RangeActionSensitivityProviderTest {
         List<SensitivityFactor> factors = provider.getBasecaseFactors(VirtualNetwork.of(network));
         assertEquals(2, factors.size());
         for (SensitivityFactor factor : factors) {
-            // By default if no RA, then use a transformer for computing at least flows.
-            assertEquals(SensitivityVariableType.TRANSFORMER_PHASE, factor.getVariableType());
+            // without range action to compute a sensitivity for, only the flows are needed
+            assertEquals(LoadflowProvider.UNUSED_VARIABLE_ID, factor.getVariableId());
         }
 
     }

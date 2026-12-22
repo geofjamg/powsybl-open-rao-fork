@@ -95,7 +95,8 @@ class MarmotUtilsTest {
         assertFlowValueMw(flowResultTimestamp1, outageCnecTimestamp1, -1000.0);
 
         SensitivityResult sensitivityResultTimestamp1 = prePerimeterResult1.getSensitivityResult();
-        assertSensitivityValue(sensitivityResultTimestamp1, preventiveCnecTimestamp1, pstBeTimestamp1, 25.202534);
+        // the analysis is run without range action: only the flows are computed
+        assertSensitivityValue(sensitivityResultTimestamp1, preventiveCnecTimestamp1, pstBeTimestamp1, 0.0);
         assertSensitivityValue(sensitivityResultTimestamp1, outageCnecTimestamp1, pstBeTimestamp1, 0.0);
 
         RangeActionSetpointResult setPointResultTimestamp1 = prePerimeterResult1.getRangeActionSetpointResult();
@@ -109,7 +110,7 @@ class MarmotUtilsTest {
         assertFlowValueMw(flowResultTimestamp2, outageCnecTimestamp2, -1000.0);
 
         SensitivityResult sensitivityResultTimestamp2 = prePerimeterResult2.getSensitivityResult();
-        assertSensitivityValue(sensitivityResultTimestamp2, preventiveCnecTimestamp2, pstBeTimestamp2, 25.202534);
+        assertSensitivityValue(sensitivityResultTimestamp2, preventiveCnecTimestamp2, pstBeTimestamp2, 0.0);
         assertSensitivityValue(sensitivityResultTimestamp2, outageCnecTimestamp2, pstBeTimestamp2, 0.0);
 
         RangeActionSetpointResult setPointResultTimestamp2 = prePerimeterResult2.getRangeActionSetpointResult();
@@ -123,7 +124,7 @@ class MarmotUtilsTest {
         assertFlowValueMw(flowResultTimestamp3, outageCnecTimestamp3, -1000.0);
 
         SensitivityResult sensitivityResultTimestamp3 = prePerimeterResult3.getSensitivityResult();
-        assertSensitivityValue(sensitivityResultTimestamp3, preventiveCnecTimestamp3, pstBeTimestamp3, 25.202534);
+        assertSensitivityValue(sensitivityResultTimestamp3, preventiveCnecTimestamp3, pstBeTimestamp3, 0.0);
         assertSensitivityValue(sensitivityResultTimestamp3, outageCnecTimestamp3, pstBeTimestamp3, 0.0);
         // assertSensitivityValue(sensitivityResultTimestamp3, preventiveCnecTimestamp3, pstDeTimestamp3, 25.202534);
         assertSensitivityValue(sensitivityResultTimestamp3, outageCnecTimestamp3, pstDeTimestamp3, 0.0);
