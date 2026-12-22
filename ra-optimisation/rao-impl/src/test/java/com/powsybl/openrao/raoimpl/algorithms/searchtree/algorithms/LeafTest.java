@@ -73,6 +73,7 @@ import static com.powsybl.iidm.network.TwoSides.ONE;
 import static com.powsybl.iidm.network.TwoSides.TWO;
 import static com.powsybl.openrao.commons.Unit.MEGAWATT;
 import static com.powsybl.openrao.data.crac.impl.utils.NetworkImportsUtil.import16NodesNetworkWithAngleDroopHvdcs;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -195,6 +196,34 @@ class LeafTest {
     void testRootLeafDefinitionWithoutSensitivityValues() {
         Leaf rootLeaf = buildNotEvaluatedRootLeaf();
         assertEquals(Leaf.Status.CREATED, rootLeaf.getStatus());
+    }
+
+    private Leaf buildLeafWithMainConnectedComponentSizes(int sizeBefore, int sizeAfter) {
+        VirtualNetwork prePerimeterState = VirtualNetworkTestUtils.stateForMockedNetworkActions(network);
+        VirtualNetwork leafState = VirtualNetworkTestUtils.stateForMockedNetworkActions(network);
+        Mockito.doReturn(leafState).when(prePerimeterState).withNetworkActions(any());
+        Mockito.doReturn(sizeBefore).when(prePerimeterState).getMainConnectedComponentSize();
+        Mockito.doReturn(sizeAfter).when(leafState).getMainConnectedComponentSize();
+        when(na1.getId()).thenReturn("na1");
+        return new Leaf(optimizationPerimeter, prePerimeterState, new HashSet<>(), new NetworkActionCombination(na1),
+            Mockito.mock(RangeActionActivationResult.class), prePerimeterResult, appliedRemedialActions, true, null);
+    }
+
+    @Test
+    void testLeafWhichSplitsTheNetworkIsOnlyRejectedWhenChecked() {
+        // the leaf is created: the topology of its network is not computed
+        Leaf leaf = buildLeafWithMainConnectedComponentSizes(10, 5);
+        assertEquals(Leaf.Status.CREATED, leaf.getStatus());
+        OpenRaoException exception = assertThrows(OpenRaoException.class, leaf::checkMainConnectedComponentIsKept);
+        assertEquals("na1 must not be applied because it splits the network: its main connected component would only keep 5 of its 10 buses", exception.getMessage());
+        // same answer when it is checked again
+        assertThrows(OpenRaoException.class, leaf::checkMainConnectedComponentIsKept);
+    }
+
+    @Test
+    void testLeafWhichKeepsMostOfTheNetworkIsNotRejected() {
+        Leaf leaf = buildLeafWithMainConnectedComponentSizes(10, 6);
+        assertDoesNotThrow(leaf::checkMainConnectedComponentIsKept);
     }
 
     @Test

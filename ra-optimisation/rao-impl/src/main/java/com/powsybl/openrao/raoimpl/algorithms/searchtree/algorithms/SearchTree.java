@@ -528,7 +528,7 @@ public class SearchTree {
     private synchronized void updateOptimalLeaf(final Leaf leaf,
                                                 final NetworkActionCombination networkActionCombination,
                                                 final ReportNode reportNode) {
-        if (improvedEnough(leaf)) {
+        if (improvedEnough(leaf) && wouldReplaceOptimalLeaf(leaf, networkActionCombination) && isMainConnectedComponentKept(leaf, reportNode)) {
             // nominal case: stop criterion hasn't been reached yet
             if (combinationFulfillingStopCriterion.isEmpty() && leaf.getCost() < optimalLeaf.getCost()) {
                 optimalLeaf = leaf;
@@ -544,6 +544,32 @@ public class SearchTree {
                 optimalLeaf = leaf;
                 combinationFulfillingStopCriterion = Optional.of(networkActionCombination);
             }
+        }
+    }
+
+    /**
+     * True if {@link #updateOptimalLeaf} would keep the leaf as the optimal one.
+     */
+    private boolean wouldReplaceOptimalLeaf(final Leaf leaf, final NetworkActionCombination networkActionCombination) {
+        if (combinationFulfillingStopCriterion.isEmpty()) {
+            return leaf.getCost() < optimalLeaf.getCost();
+        }
+        return stopCriterionReached(leaf)
+            && deterministicNetworkActionCombinationComparison(networkActionCombination, combinationFulfillingStopCriterion.get()) < 0;
+    }
+
+    /**
+     * A leaf which splits the network is never kept, see {@link Leaf#checkMainConnectedComponentIsKept()}: it is
+     * only checked here, for the few leaves which would replace the optimal one, as the check costs more than the
+     * evaluation of a leaf.
+     */
+    private boolean isMainConnectedComponentKept(final Leaf leaf, final ReportNode reportNode) {
+        try {
+            leaf.checkMainConnectedComponentIsKept();
+            return true;
+        } catch (OpenRaoException e) {
+            SearchTreeReports.reportCouldNotEvaluateNetworkActionCombination(reportNode, verbose, leaf.getActivatedNetworkActions(), e);
+            return false;
         }
     }
 

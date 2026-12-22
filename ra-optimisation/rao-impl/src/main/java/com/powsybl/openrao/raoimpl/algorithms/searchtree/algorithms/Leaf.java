@@ -81,6 +81,11 @@ public class Leaf implements OptimizationResult {
     private final Set<NetworkAction> appliedNetworkActionsInPrimaryState;
     private final AppliedRemedialActions appliedRemedialActionsInSecondaryStates; // for 2nd prev
     private VirtualNetwork virtualNetwork;
+    private final VirtualNetwork prePerimeterVirtualNetwork;
+    // the network of the leaf as it is created, with its network actions and before any range action optimization
+    private final VirtualNetwork createdVirtualNetwork;
+    private boolean mainConnectedComponentChecked;
+    private String mainConnectedComponentError;
     private final RangeActionActivationResult raActivationResultFromParentLeaf;
     private final RangeActionSetpointResult prePerimeterSetpoints;
 
@@ -149,8 +154,10 @@ public class Leaf implements OptimizationResult {
                 throw new OpenRaoException(String.format("%s will not be evaluated because it creates an island", na.getId()));
             }
         }
-        // checked on the state of the leaf itself: its topology is computed once, for this check and for its evaluation
-        checkMainConnectedComponentIsKept(prePerimeterVirtualNetwork, leafVirtualNetwork, appliedNetworkActionsInPrimaryState);
+        // whether the leaf splits the network is only checked when the leaf is about to be kept, see
+        // checkMainConnectedComponentIsKept: it needs the topology of the leaf, which its evaluation does not need
+        this.prePerimeterVirtualNetwork = prePerimeterVirtualNetwork;
+        this.createdVirtualNetwork = leafVirtualNetwork;
         this.virtualNetwork = leafVirtualNetwork;
 
         this.status = Status.CREATED;
@@ -173,19 +180,30 @@ public class Leaf implements OptimizationResult {
 
     /**
      * A leaf whose network actions split the network so that its main connected component loses at least half of its
-     * buses is not evaluated. A sensitivity analysis simulating such actions keeps the part of the network holding
+     * buses must not be kept. A sensitivity analysis simulating such actions keeps the part of the network holding
      * its slack bus, whereas the main connected component of the network would be recomputed if the actions were
      * applied on it: when the split is that large, both may not be the same part of the network.
+     * <p>
+     * This check computes the topology of the whole network with the actions of the leaf, which costs more than the
+     * evaluation of a leaf evaluated together with others: it is not done when the leaf is created, but only for
+     * the leaves which are about to replace the best one. The result of a leaf which is not checked must not be used.
+     *
+     * @throws OpenRaoException if the leaf splits the network
      */
-    private static void checkMainConnectedComponentIsKept(VirtualNetwork prePerimeterVirtualNetwork, VirtualNetwork leafVirtualNetwork, Set<NetworkAction> networkActions) {
-        if (networkActions.isEmpty()) {
-            return;
+    synchronized void checkMainConnectedComponentIsKept() {
+        if (!mainConnectedComponentChecked) {
+            mainConnectedComponentChecked = true;
+            if (!appliedNetworkActionsInPrimaryState.isEmpty()) {
+                int sizeBefore = prePerimeterVirtualNetwork.getMainConnectedComponentSize();
+                int sizeAfter = createdVirtualNetwork.getMainConnectedComponentSize();
+                if (2 * sizeAfter <= sizeBefore) {
+                    mainConnectedComponentError = String.format("%s must not be applied because it splits the network: its main connected component would only keep %d of its %d buses",
+                        appliedNetworkActionsInPrimaryState.stream().map(NetworkAction::getId).sorted().collect(Collectors.joining(", ")), sizeAfter, sizeBefore);
+                }
+            }
         }
-        int sizeBefore = prePerimeterVirtualNetwork.getMainConnectedComponentSize();
-        int sizeAfter = leafVirtualNetwork.getMainConnectedComponentSize();
-        if (2 * sizeAfter <= sizeBefore) {
-            throw new OpenRaoException(String.format("%s will not be evaluated because it splits the network: its main connected component would only keep %d of its %d buses",
-                networkActions.stream().map(NetworkAction::getId).sorted().collect(Collectors.joining(", ")), sizeAfter, sizeBefore));
+        if (mainConnectedComponentError != null) {
+            throw new OpenRaoException(mainConnectedComponentError);
         }
     }
 
