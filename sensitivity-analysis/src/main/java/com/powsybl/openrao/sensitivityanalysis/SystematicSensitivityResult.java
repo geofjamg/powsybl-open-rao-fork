@@ -383,13 +383,7 @@ public class SystematicSensitivityResult {
 
     public double getSensitivityOnIntensity(String variableId, FlowCnec cnec, TwoSides side) {
         StateResult stateResult = getCnecStateResult(cnec);
-        if (stateResult == null ||
-            !stateResult.getIntensitySensitivities().containsKey(cnec.getNetworkElementId()) ||
-            !stateResult.getIntensitySensitivities().get(cnec.getNetworkElementId()).containsKey(variableId) ||
-            !stateResult.getIntensitySensitivities().get(cnec.getNetworkElementId()).get(variableId).containsKey(side)) {
-            return 0.0;
-        }
-        return stateResult.getIntensitySensitivities().get(cnec.getNetworkElementId()).get(variableId).get(side);
+        return stateResult == null ? 0.0 : getSensitivity(stateResult.getIntensitySensitivities(), variableId, cnec, side);
     }
 
     public double getSensitivityOnIntensity(SensitivityVariableSet glsk, FlowCnec cnec, TwoSides side) {
@@ -402,13 +396,7 @@ public class SystematicSensitivityResult {
 
     public double getSensitivityOnFlow(String variableId, FlowCnec cnec, TwoSides side) {
         StateResult stateResult = getCnecStateResult(cnec);
-        if (stateResult == null ||
-            !stateResult.getFlowSensitivities().containsKey(cnec.getNetworkElementId()) ||
-            !stateResult.getFlowSensitivities().get(cnec.getNetworkElementId()).containsKey(variableId) ||
-            !stateResult.getFlowSensitivities().get(cnec.getNetworkElementId()).get(variableId).containsKey(side)) {
-            return 0.0;
-        }
-        return stateResult.getFlowSensitivities().get(cnec.getNetworkElementId()).get(variableId).get(side);
+        return stateResult == null ? 0.0 : getSensitivity(stateResult.getFlowSensitivities(), variableId, cnec, side);
     }
 
     public double getSensitivityOnFlow(String variableId, FlowCnec cnec, TwoSides side, Instant instant) {
@@ -420,6 +408,16 @@ public class SystematicSensitivityResult {
             return 0.0;
         }
         return stateResult.getFlowSensitivities().get(cnec.getNetworkElementId()).get(variableId).get(side);
+    }
+
+    /**
+     * The sensitivity of the CNEC on one of its sides to a variable, 0 if there is none
+     */
+    private static double getSensitivity(Map<String, Map<String, Map<TwoSides, Double>>> sensitivities, String variableId, FlowCnec cnec, TwoSides side) {
+        Map<String, Map<TwoSides, Double>> cnecSensitivities = sensitivities.get(cnec.getNetworkElementId());
+        Map<TwoSides, Double> sensitivityBySide = cnecSensitivities == null ? null : cnecSensitivities.get(variableId);
+        Double sensitivity = sensitivityBySide == null ? null : sensitivityBySide.get(side);
+        return sensitivity == null ? 0.0 : sensitivity;
     }
 
     private StateResult getCnecStateResult(Cnec<?> cnec) {

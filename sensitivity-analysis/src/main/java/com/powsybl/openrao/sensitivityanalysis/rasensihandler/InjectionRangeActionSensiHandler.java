@@ -37,14 +37,14 @@ public class InjectionRangeActionSensiHandler implements RangeActionSensiHandler
 
     @Override
     public double getSensitivityOnFlow(FlowCnec cnec, TwoSides side, SystematicSensitivityResult sensitivityResult) {
-        return sensitivityResult.getSensitivityOnFlow(getPositiveGlskMapId(), cnec, side) * getKeySum(getPositiveGlskMap())
-                - sensitivityResult.getSensitivityOnFlow(getNegativeGlskMapId(), cnec, side) * getKeySum(getNegativeGlskMap());
+        return sensitivityResult.getSensitivityOnFlow(getPositiveGlskMapId(), cnec, side) * getPositiveKeySum()
+                - sensitivityResult.getSensitivityOnFlow(getNegativeGlskMapId(), cnec, side) * getNegativeKeySum();
     }
 
     @Override
     public double getSensitivityOnIntensity(FlowCnec cnec, TwoSides side, SystematicSensitivityResult sensitivityResult) {
-        return sensitivityResult.getSensitivityOnIntensity(getPositiveGlskMapId(), cnec, side) * getKeySum(getPositiveGlskMap())
-            - sensitivityResult.getSensitivityOnIntensity(getNegativeGlskMapId(), cnec, side) * getKeySum(getNegativeGlskMap());
+        return sensitivityResult.getSensitivityOnIntensity(getPositiveGlskMapId(), cnec, side) * getPositiveKeySum()
+            - sensitivityResult.getSensitivityOnIntensity(getNegativeGlskMapId(), cnec, side) * getNegativeKeySum();
     }
 
     @Override
@@ -75,6 +75,28 @@ public class InjectionRangeActionSensiHandler implements RangeActionSensiHandler
             glskMap.entrySet().forEach(e -> e.setValue(e.getValue() / keySum));
         }
         return glskMap.entrySet().stream().map(e -> new WeightedSensitivityVariable(e.getKey(), e.getValue())).toList();
+    }
+
+    // the sums of the keys of each sign, as float values like the ones of the GLSK maps
+
+    private double getPositiveKeySum() {
+        double sum = 0;
+        for (double key : injectionRangeAction.getInjectionDistributionKeysIds().values()) {
+            if (key > 0) {
+                sum += (float) key;
+            }
+        }
+        return sum;
+    }
+
+    private double getNegativeKeySum() {
+        double sum = 0;
+        for (double key : injectionRangeAction.getInjectionDistributionKeysIds().values()) {
+            if (key < 0) {
+                sum += -(float) key;
+            }
+        }
+        return sum;
     }
 
     private double getKeySum(Map<String, Float> glskMap) {
