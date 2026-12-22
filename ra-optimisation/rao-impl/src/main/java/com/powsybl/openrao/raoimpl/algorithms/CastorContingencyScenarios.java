@@ -7,13 +7,19 @@
 
 package com.powsybl.openrao.raoimpl.algorithms;
 
+import com.powsybl.action.Action;
+import com.powsybl.action.PhaseTapChangerTapPositionAction;
+import com.powsybl.action.SwitchAction;
+import com.powsybl.action.TerminalsConnectionAction;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.iidm.network.Network;
+import com.powsybl.iidm.network.TwoWindingsTransformer;
 import com.powsybl.openrao.commons.OpenRaoException;
 import com.powsybl.openrao.data.crac.api.Crac;
 import com.powsybl.openrao.data.crac.api.State;
 import com.powsybl.openrao.data.crac.api.cnec.FlowCnec;
 import com.powsybl.openrao.data.crac.api.networkaction.NetworkAction;
+import com.powsybl.openrao.data.crac.api.rangeaction.PstRangeAction;
 import com.powsybl.openrao.data.crac.api.rangeaction.RangeAction;
 import com.powsybl.openrao.data.crac.api.virtualnetwork.VirtualNetwork;
 import com.powsybl.openrao.data.raoresult.api.ComputationStatus;
@@ -46,9 +52,13 @@ import com.powsybl.openrao.raoimpl.result.impl.RangeActionSetpointResultImpl;
 import com.powsybl.openrao.raoimpl.result.impl.RemedialActionActivationResultImpl;
 import com.powsybl.openrao.raoimpl.result.impl.SkippedOptimizationResultImpl;
 import com.powsybl.openrao.sensitivityanalysis.AppliedRemedialActions;
+import com.powsybl.openrao.sensitivityanalysis.SensitivityAnalysisSession;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -79,6 +89,7 @@ public class CastorContingencyScenarios {
     private static final String CONTINGENCY_SCENARIO = "ContingencyScenario";
     private static final int NUMBER_LOGGED_ELEMENTS_DURING_RAO = 2;
     private static final double COST_EPSILON = 1e-6;
+    private static final int SCENARIO_SUB_LISTS_PER_THREAD = 4;
 
     private final Crac crac;
     private final RaoParameters raoParameters;
@@ -141,26 +152,43 @@ public class CastorContingencyScenarios {
         // the network computes lazily is made available first.
         RaoUtil.warmUpNetwork(network);
         String workingVariantId = network.getVariantManager().getWorkingVariantId();
-        ForkJoinPool networkPool = new MdcAwareForkJoinPool(getAvailableCPUs(raoParameters));
+        int threadCount = getAvailableCPUs(raoParameters);
+        ForkJoinPool networkPool = new MdcAwareForkJoinPool(threadCount);
         try {
-            AtomicInteger remainingScenarios = new AtomicInteger(stateTree.getContingencyScenarios().size());
-            List<ForkJoinTask<Object>> tasks = stateTree.getContingencyScenarios().stream().map(optimizedScenario -> {
-                    final ReportNode scenarioOptimizationReportNode = CastorReports.reportOptimizingScenarioForContingency(reportNode, optimizedScenario.getContingency().getId());
-                    AutomatonSimulator automatonSimulator = createAutomatonSimulator(prePerimeterSensitivityOutput, preContingencyVirtualNetwork, scenarioOptimizationReportNode);
-                    return networkPool.submit((Callable<Object>) () ->
-                        runScenario(prePerimeterSensitivityOutput,
-                            preContingencyVirtualNetwork,
-                            automatonsOnly,
-                            optimizedScenario,
-                            workingVariantId,
-                            automatonSimulator,
-                            contingencyScenarioResults,
-                            remainingScenarios,
-                            scenarioOptimizationReportNode
-                        )
-                    );
-                }
-            ).toList();
+            List<ContingencyScenario> scenarios = new ArrayList<>(stateTree.getContingencyScenarios());
+            AtomicInteger remainingScenarios = new AtomicInteger(scenarios.size());
+            // the report nodes are created in the order of the scenarios, whatever the thread which runs them is
+            List<ReportNode> scenarioReportNodes = scenarios.stream()
+                .map(scenario -> CastorReports.reportOptimizingScenarioForContingency(reportNode, scenario.getContingency().getId()))
+                .toList();
+            // Each thread runs the scenarios of a sub-list one after the other, in a sensitivity analysis session:
+            // the sensitivity provider uses again, from one analysis to the next one, what it has prepared for the
+            // topological actions of the scenarios of the sub-list. Several sub-lists by thread, for the threads to
+            // have the same amount of work and for the actions of a session to be few.
+            List<ForkJoinTask<Object>> tasks = new ArrayList<>();
+            int subListCount = Math.min(scenarios.size(), threadCount * SCENARIO_SUB_LISTS_PER_THREAD);
+            for (int subListIndex = 0; subListIndex < subListCount; subListIndex++) {
+                int fromIndex = (int) ((long) scenarios.size() * subListIndex / subListCount);
+                int toIndex = (int) ((long) scenarios.size() * (subListIndex + 1) / subListCount);
+                tasks.add(networkPool.submit((Callable<Object>) () -> {
+                    List<Action> topologicalActions = getTopologicalActions(scenarios.subList(fromIndex, toIndex), preContingencyVirtualNetwork);
+                    try (SensitivityAnalysisSession ignored = SensitivityAnalysisSession.open(network, topologicalActions)) {
+                        for (int scenarioIndex = fromIndex; scenarioIndex < toIndex; scenarioIndex++) {
+                            ReportNode scenarioOptimizationReportNode = scenarioReportNodes.get(scenarioIndex);
+                            runScenario(prePerimeterSensitivityOutput,
+                                preContingencyVirtualNetwork,
+                                automatonsOnly,
+                                scenarios.get(scenarioIndex),
+                                workingVariantId,
+                                createAutomatonSimulator(prePerimeterSensitivityOutput, preContingencyVirtualNetwork, scenarioOptimizationReportNode),
+                                contingencyScenarioResults,
+                                remainingScenarios,
+                                scenarioOptimizationReportNode);
+                        }
+                    }
+                    return null;
+                }));
+            }
             for (ForkJoinTask<Object> task : tasks) {
                 try {
                     task.get();
@@ -174,6 +202,48 @@ public class CastorContingencyScenarios {
             networkPool.shutdown();
         }
         return contingencyScenarioResults;
+    }
+
+    /**
+     * The actions changing the topology that the remedial actions of the scenarios may need, once applied on the
+     * network before the contingencies: the ones of their network actions, and a tap change for each of their PSTs.
+     */
+    private List<Action> getTopologicalActions(List<ContingencyScenario> scenarios, VirtualNetwork preContingencyVirtualNetwork) {
+        Set<String> preContingencyActionIds = preContingencyVirtualNetwork.toActions().stream().map(Action::getId).collect(Collectors.toSet());
+        Map<String, Action> topologicalActions = new LinkedHashMap<>();
+        Set<State> states = new LinkedHashSet<>();
+        for (ContingencyScenario scenario : scenarios) {
+            scenario.getAutomatonState().ifPresent(states::add);
+            scenario.getCurativePerimeters().forEach(perimeter -> states.addAll(perimeter.getAllStates()));
+        }
+        Network network = preContingencyVirtualNetwork.getBaseNetwork();
+        for (State state : states) {
+            for (NetworkAction networkAction : crac.getNetworkActions(state)) {
+                addTopologicalActions(preContingencyVirtualNetwork.withNetworkActions(List.of(networkAction)), preContingencyActionIds, topologicalActions);
+            }
+            for (RangeAction<?> rangeAction : crac.getRangeActions(state)) {
+                if (rangeAction instanceof PstRangeAction pstRangeAction) {
+                    String transformerId = pstRangeAction.getNetworkElementId();
+                    TwoWindingsTransformer transformer = network.getTwoWindingsTransformer(transformerId);
+                    Integer tap = preContingencyVirtualNetwork.getPstTap(transformerId);
+                    if (transformer != null && transformer.hasPhaseTapChanger() && tap != null) {
+                        // any other tap: what matters is that the tap of this transformer may change
+                        int otherTap = tap < transformer.getPhaseTapChanger().getHighTapPosition() ? tap + 1 : tap - 1;
+                        addTopologicalActions(preContingencyVirtualNetwork.withPstTap(transformerId, otherTap), preContingencyActionIds, topologicalActions);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(topologicalActions.values());
+    }
+
+    private static void addTopologicalActions(VirtualNetwork virtualNetwork, Set<String> preContingencyActionIds, Map<String, Action> topologicalActions) {
+        for (Action action : virtualNetwork.toActions()) {
+            if (!preContingencyActionIds.contains(action.getId())
+                && (action instanceof SwitchAction || action instanceof TerminalsConnectionAction || action instanceof PhaseTapChangerTapPositionAction)) {
+                topologicalActions.putIfAbsent(action.getId(), action);
+            }
+        }
     }
 
     private AutomatonSimulator createAutomatonSimulator(PrePerimeterResult prePerimeterSensitivityOutput, VirtualNetwork preContingencyVirtualNetwork, ReportNode reportNode) {

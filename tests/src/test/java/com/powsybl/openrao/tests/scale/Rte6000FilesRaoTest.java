@@ -64,7 +64,8 @@ class Rte6000FilesRaoTest {
             }
             long constrainedInNAfterPreventive = crac.getFlowCnecs(preventiveState).stream()
                 .filter(cnec -> raoResult.getMargin(crac.getPreventiveInstant(), cnec, Unit.MEGAWATT) < -1e-3).count();
-            System.out.printf("SCALE_BENCH run=%d time=%.1fs costBefore=%.2f costAfter=%.2f preventiveRangeActions=%d constrainedInNAfterPreventive=%d curativeNetworkActions=%d curativeStatesWithActions=%d%n",
+            System.out.printf("SCALE_BENCH run=%d time=%.1fs costBefore=%.2f costAfter=%.2f preventiveRangeActions=%d constrainedInNAfterPreventive=%d"
+                    + " curativeNetworkActions=%d curativeStatesWithActions=%d%n",
                 run, seconds, raoResult.getCost(null), raoResult.getCost(crac.getLastInstant()),
                 preventiveRangeActions, constrainedInNAfterPreventive, curativeNetworkActions, curativeStatesWithActions);
         }

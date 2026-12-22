@@ -392,6 +392,14 @@ final class SystematicSensitivityAdapter {
      */
     private static SensitivityAnalysisResult run(String sensitivityProvider, Network network, List<SensitivityFactor> factors,
                                                  SensitivityAnalysisRunParameters runParameters) {
+        // if the thread has opened a session, the provider uses again what it has prepared for its previous analyses
+        SensitivityAnalysisSession session = SensitivityAnalysisSession.current();
+        if (session != null) {
+            SensitivityAnalysisResult result = session.run(sensitivityProvider, network, factors, runParameters);
+            if (result != null) {
+                return result;
+            }
+        }
         return SensitivityAnalysis.find(sensitivityProvider).run(network, network.getVariantManager().getWorkingVariantId(), factors, runParameters);
     }
 
