@@ -52,10 +52,10 @@ class SystematicSensitivityAdapterTest {
         List<Action> actions = List.of(closeLine, openLine, closeSwitch, closeOtherLine, tap);
 
         Contingency lineAndSwitch = new Contingency("co", List.of(new BranchContingency("line"), new SwitchContingency("switch")));
-        assertEquals(List.of(openLine, closeOtherLine, tap), SystematicSensitivityAdapter.withoutReconnectionOfContingencyElements(actions, lineAndSwitch));
+        assertEquals(List.of(openLine, closeOtherLine, tap), AnalysisPlan.withoutReconnectionOfContingencyElements(actions, lineAndSwitch));
 
         Contingency other = new Contingency("other", List.of(new BranchContingency("another line")));
-        assertEquals(actions, SystematicSensitivityAdapter.withoutReconnectionOfContingencyElements(actions, other));
+        assertEquals(actions, AnalysisPlan.withoutReconnectionOfContingencyElements(actions, other));
     }
 
     @Test
