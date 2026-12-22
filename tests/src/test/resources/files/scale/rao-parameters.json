@@ -33,7 +33,7 @@
         "linear-optimization-solver": {
           "solver": "SCIP",
           "relative-mip-gap": 0.0001,
-          "solver-specific-parameters": null
+          "solver-specific-parameters": "presolving/sparsify/maxrounds = 0"
         }
       },
       "topological-actions-optimization": {
